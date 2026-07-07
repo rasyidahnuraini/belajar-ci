@@ -44,6 +44,24 @@
         'readonly' => true]) ?>
 </div>
 <div class="col-12">
+    <?= form_label('Kode Voucher', 'voucher_code', ['class' => 'form-label']) ?>
+
+    <?= form_input([
+        'name'        => 'voucher_code',
+        'id'          => 'voucher_code',
+        'class'       => 'form-control',
+        'placeholder' => 'Masukkan kode voucher'
+    ]) ?>
+
+    <small class="text-muted">
+        Tersedia:
+        <strong>PROMO2025</strong> (10%),
+        <strong>PROMO2026</strong> (15%),
+        <strong>AKHIRTAHUN</strong> (25%)
+    </small>
+</div>
+
+<div class="col-12">
     <?= form_submit(
         'submit',
         'Buat Pesanan',
@@ -77,16 +95,77 @@
           endforeach;
       endif;
       ?>
-      <tr>
-          <td colspan="2"></td>
-          <td>Subtotal</td>
-          <td><?= number_to_currency($total, 'IDR') ?></td>
-      </tr>
-      <tr>
-          <td colspan="2"></td>
-          <td>Total</td>
-          <td><span id="total"><?= number_to_currency($total, 'IDR') ?></span></td>
-      </tr>
+    <tr>
+        <td colspan="2"></td>
+        <td>Subtotal</td>
+        <td><?= number_to_currency($total, 'IDR') ?></td>
+    </tr>
+
+    <tr>
+        <td colspan="2"></td>
+        <td class="text-danger">
+            Diskon Voucher
+        </td>
+        <td class="text-danger">
+            - <span id="diskonVoucher">
+                <?= number_to_currency($diskon_voucher, 'IDR') ?>
+            </span>
+        </td>
+    </tr>
+
+    <tr>
+        <td colspan="2"></td>
+        <td>Biaya Jasa</td>
+        <td>
+            <span id="biayaJasa">
+                <?= number_to_currency($biaya_jasa, 'IDR') ?>
+            </span>
+        </td>
+    </tr>
+
+    <tr>
+        <td colspan="2"></td>
+        <td class="text-success">
+            Free Mouse
+        </td>
+        <td class="text-success">
+            - <span id="freeMouse">
+                <?= number_to_currency($free_mouse, 'IDR') ?>
+            </span>
+        </td>
+    </tr>
+
+    <tr class="table-info">
+        <td colspan="2"></td>
+        <td class="text-primary fw-bold">
+            Subtotal <br>
+            (+Jasa - Voucher - Free Mouse)
+        </td>
+        <td class="fw-bold">
+            <span id="subtotalAkhir">
+                <?= number_to_currency(
+                    $total + $biaya_jasa - $diskon_voucher - $free_mouse,
+                    'IDR'
+                ) ?>
+            </span>
+        </td>
+    </tr>
+
+    <tr class="table-light">
+        <td colspan="2"></td>
+        <td class="fw-bold">
+            Grand Total <br>
+            (incl. Ongkir)
+        </td>
+        <td class="fw-bold">
+            <span id="total">
+                <?= number_to_currency(
+                    $total + $biaya_jasa - $diskon_voucher - $free_mouse,
+                    'IDR'
+                ) ?>
+            </span>
+        </td>
+    </tr>
   </tbody>
 </table>
     </div>
@@ -95,16 +174,46 @@
 <?= $this->section('script') ?>
 <script>
 $(document).ready(function() {
-    let ongkir = 0;
+let ongkir = 0;
 let subtotal = <?= $total ?>;
-hitungTotal();
+
+let biayaJasa = <?= $biaya_jasa ?>;
+let diskonVoucher = <?= $diskon_voucher ?>;
+let freeMouse = <?= $free_mouse ?>;
 
 function hitungTotal() {
-    let total = subtotal + ongkir;
+
+    let subtotalAkhir =
+        subtotal
+        + biayaJasa
+        - diskonVoucher
+        - freeMouse;
+
+    let grandTotal = subtotalAkhir + ongkir;
 
     $("#ongkir").val(ongkir);
-    $("#total").text(`IDR ${total.toLocaleString('id-ID')}`);
-    $("#total_harga").val(total);
+
+    $("#biayaJasa").text(
+        "IDR " + biayaJasa.toLocaleString('id-ID')
+    );
+
+    $("#diskonVoucher").text(
+        "IDR " + diskonVoucher.toLocaleString('id-ID')
+    );
+
+    $("#freeMouse").text(
+        "IDR " + freeMouse.toLocaleString('id-ID')
+    );
+
+    $("#subtotalAkhir").text(
+        "IDR " + subtotalAkhir.toLocaleString('id-ID')
+    );
+
+    $("#total").text(
+        "IDR " + grandTotal.toLocaleString('id-ID')
+    );
+
+    $("#total_harga").val(grandTotal);
 }
 	$('#kelurahan').select2({
 	    placeholder: 'Cari daerah tujuan',
@@ -141,18 +250,53 @@ $("#kelurahan").on('change', function () {
         },
         success: function (data) {
 
-            data.forEach(function (item) {
-                $("#layanan").append(
-                    $('<option>', {
-                        value: item.cost,
-                        text: `${item.description} (${item.service}) : estimasi ${item.etd}`
-                    })
-                );
-            });
+    data.forEach(function (item) {
+        $("#layanan").append(
+            $('<option>', {
+                value: item.cost,
+                text: `${item.description} (${item.service}) : estimasi ${item.etd}`
+            })
+        );
+    });
 
+}
+});
+
+});
+
+$("#layanan").on('change', function () {
+
+    ongkir = parseInt($(this).val()) || 0;
+
+    hitungTotal();
+});
+
+$("#voucher_code").on("change", function () {
+
+    $.ajax({
+        url: "<?= site_url('cek-voucher') ?>",
+        type: "POST",
+        dataType: "json",
+        data: {
+            voucher: $(this).val(),
+            total: subtotal
+        },
+        success: function(res){
+
+            biayaJasa = parseFloat(res.biaya_jasa);
+            diskonVoucher = parseFloat(res.diskon_voucher);
+            freeMouse = parseFloat(res.free_mouse);
+
+            $("#biaya_jasa").text("IDR " + biayaJasa.toLocaleString('id-ID'));
+            $("#diskon_voucher").text("- IDR " + diskonVoucher.toLocaleString('id-ID'));
+            $("#free_mouse").text("- IDR " + freeMouse.toLocaleString('id-ID'));
+
+            hitungTotal();
         }
     });
+
 });
+
 });
 </script>
 <?= $this->endSection() ?>

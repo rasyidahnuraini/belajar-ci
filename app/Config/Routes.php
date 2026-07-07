@@ -38,3 +38,5 @@ $routes->get('ajax/costs','TransaksiController::costs', ['filter' => 'auth']);
 
 $routes->resource('api/products', ['controller' => 'Api\ProdukController']);
 $routes->get('api/transactions', 'Api\TransaksiController::index');
+
+$routes->post('cek-voucher', 'TransaksiController::cekVoucher');

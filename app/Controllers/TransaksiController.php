@@ -94,21 +94,39 @@ public function cart_clear()
 
     return redirect()->to(base_url('keranjang'));
 }
+
 public function checkout()
-{  
+{
+    helper('transaksi');
+
     $service = new RajaOngkirService();
     $response = $service->getDestination('semarang');
-    $response2 = $service->getCost('64999','65042','1000','jne');
+    $response2 = $service->getCost('64999', '65042', '1000', 'jne');
+
+    $total = $this->cart->total();
+
+    // Belum ada voucher saat halaman pertama dibuka
+    $voucher = '';
+
+    $biayaJasa = hitung_biaya_jasa($total);
+    $diskonVoucher = hitung_diskon_voucher($total, $voucher);
+    $freeMouse = hitung_free_mouse($total);
 
     $data = [
-        'items' => $this->cart->contents(),
-        'total' => $this->cart->total(),
-        'response' => $response,
-        'response2' => $response2 
+        'items'            => $this->cart->contents(),
+        'total'            => $total,
+
+        'biaya_jasa'       => $biayaJasa,
+        'diskon_voucher'   => $diskonVoucher,
+        'free_mouse'       => $freeMouse,
+
+        'response'         => $response,
+        'response2'        => $response2
     ];
 
     return view('v_checkout', $data);
 }
+
 public function destinations()
 {
     $search = $this->request->getGet('q');
@@ -130,6 +148,7 @@ public function destinations()
         'results' => $results
     ]);
 }
+
 public function costs()
 {
     $origin = '64999';
@@ -154,8 +173,11 @@ public function costs()
 
     return $this->response->setJSON($results);
 }
+
 public function buy()
-{ 
+{
+    helper('transaksi');
+
     $cartItems = $this->cart->contents();
 
     if (empty($cartItems)) {
@@ -163,24 +185,50 @@ public function buy()
     }
 
     $db = \Config\Database::connect();
-    $db->transStart(); 
+    $db->transStart();
 
+    // Hitung subtotal
     $subtotal = 0;
     foreach ($cartItems as $item) {
         $subtotal += $item['qty'] * $item['price'];
     }
 
+    // Voucher
+    $voucher = $this->request->getPost('voucher_code');
+    $diskonVoucher = hitung_diskon_voucher($subtotal, $voucher);
+
+    // Biaya Jasa
+    $biayaJasa = hitung_biaya_jasa($subtotal);
+
+    // Free Mouse
+    $freeMouse = hitung_free_mouse($subtotal);
+
+    // Ongkir
     $ongkir = (int) $this->request->getPost('ongkir');
 
+    // Grand Total
+    $grandTotal =
+        $subtotal
+        + $biayaJasa
+        - $diskonVoucher
+        - $freeMouse
+        + $ongkir;
+
+    // Simpan transaksi
     $transaction = [
-        'username'    => $this->request->getPost('username'),
-        'alamat'      => $this->request->getPost('alamat'),
-        'ongkir'      => $ongkir,
-        'total_harga' => $subtotal + $ongkir,
-        'status'      => 0, 
+        'username'         => $this->request->getPost('username'),
+        'alamat'           => $this->request->getPost('alamat'),
+        'ongkir'           => $ongkir,
+
+        'biaya_jasa'       => $biayaJasa,
+        'voucher_code'     => $voucher,
+        'diskon_voucher'   => $diskonVoucher,
+        'free_mouse'       => $freeMouse,
+
+        'total_harga'      => $grandTotal,
+        'status'           => 0,
     ];
 
-    // insert transaction
     if (!$this->transactionModel->insert($transaction)) {
         $db->transRollback();
         return redirect()->back()->with('error', 'Gagal membuat transaksi');
@@ -188,14 +236,14 @@ public function buy()
 
     $transactionId = $this->transactionModel->getInsertID();
 
-    // insert transaction detail
+    // Simpan detail transaksi
     foreach ($cartItems as $item) {
         $this->transactionDetailModel->insert([
             'transaction_id' => $transactionId,
             'product_id'     => $item['id'],
             'jumlah'         => $item['qty'],
             'diskon'         => 0,
-            'subtotal_harga' => $item['qty'] * $item['price'] 
+            'subtotal_harga' => $item['qty'] * $item['price']
         ]);
     }
 
@@ -205,9 +253,28 @@ public function buy()
         return redirect()->back()->with('error', 'Gagal membuat transaksi');
     }
 
-		//hapus session keranjang belanja 
+    // Kosongkan keranjang
     $this->cart->destroy();
+
     return redirect()->to(base_url());
+}
+
+public function cekVoucher()
+{
+    helper('transaksi');
+
+    $voucher = $this->request->getPost('voucher');
+    $total = (float) $this->request->getPost('total');
+
+    $biayaJasa = hitung_biaya_jasa($total);
+    $diskonVoucher = hitung_diskon_voucher($total, $voucher);
+    $freeMouse = hitung_free_mouse($total);
+
+    return $this->response->setJSON([
+        'biaya_jasa'      => $biayaJasa,
+        'diskon_voucher'  => $diskonVoucher,
+        'free_mouse'      => $freeMouse
+    ]);
 }
 
 public function history()
